@@ -115,3 +115,46 @@ export const verification = sqliteTable(
   }),
   (t) => [index('verification_identifier_idx').on(t.identifier)],
 );
+
+export const menuCategories = sqliteTable('menu_category', (d) => ({
+  id: d.integer({ mode: 'number' }).primaryKey({ autoIncrement: true }),
+  name: d.text({ length: 100 }).notNull(),
+  sortOrder: d.integer({ mode: 'number' }).default(0).notNull(),
+  createdAt: d.integer({ mode: 'number' }).default(sql`(unixepoch())`).notNull(),
+}));
+
+export const menuItems = sqliteTable('menu_item', (d) => ({
+  id: d.integer({ mode: 'number' }).primaryKey({ autoIncrement: true }),
+  categoryId: d.integer({ mode: 'number' }).notNull().references(() => menuCategories.id),
+  name: d.text({ length: 200 }).notNull(),
+  description: d.text({ length: 500 }),
+  price: d.integer({ mode: 'number' }).notNull(),
+  imagePath: d.text({ length: 500 }),
+  isAvailable: d.integer({ mode: 'boolean' }).default(true).notNull(),
+  sortOrder: d.integer({ mode: 'number' }).default(0).notNull(),
+  createdAt: d.integer({ mode: 'number' }).default(sql`(unixepoch())`).notNull(),
+}));
+
+export const tables = sqliteTable('table', (d) => ({
+  id: d.integer({ mode: 'number' }).primaryKey({ autoIncrement: true }),
+  name: d.text({ length: 100 }).notNull(),
+  accessCode: d.text({ length: 20 }).notNull().unique(),
+  createdAt: d.integer({ mode: 'number' }).default(sql`(unixepoch())`).notNull(),
+}));
+
+export const orders = sqliteTable('order', (d) => ({
+  id: d.integer({ mode: 'number' }).primaryKey({ autoIncrement: true }),
+  tableId: d.integer({ mode: 'number' }).notNull().references(() => tables.id),
+  status: d.text({ length: 20 }).notNull().default('pending'),
+  totalAmount: d.integer({ mode: 'number' }).notNull().default(0),
+  createdAt: d.integer({ mode: 'number' }).default(sql`(unixepoch())`).notNull(),
+}));
+
+export const orderItems = sqliteTable('order_item', (d) => ({
+  id: d.integer({ mode: 'number' }).primaryKey({ autoIncrement: true }),
+  orderId: d.integer({ mode: 'number' }).notNull().references(() => orders.id),
+  menuItemId: d.integer({ mode: 'number' }).notNull().references(() => menuItems.id),
+  quantity: d.integer({ mode: 'number' }).notNull().default(1),
+  unitPrice: d.integer({ mode: 'number' }).notNull(),
+  note: d.text({ length: 500 }),
+}));

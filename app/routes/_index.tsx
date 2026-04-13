@@ -1,136 +1,175 @@
 import { useState } from 'react';
-import { useFetcher, type MetaFunction } from 'react-router';
-import { desc, eq } from 'drizzle-orm';
-
-import { db } from '~/lib/db.server';
-import { todos } from '~/db/schema';
+import { redirect } from 'react-router';
+import type { Route } from './+types/_index';
+import { auth } from '~/lib/auth.server';
+import { authClient } from '~/lib/auth-client';
 import { Button } from '~/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '~/components/ui/card';
-import { Checkbox } from '~/components/ui/checkbox';
 import { Input } from '~/components/ui/input';
+import { Label } from '~/components/ui/label';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '~/components/ui/tabs';
+import { UtensilsCrossed } from 'lucide-react';
 
-import type { Route } from './+types/_index';
-
-export const meta: MetaFunction = () => [
-  { title: 'Todo List' },
-  { name: 'description', content: 'Simple todo list app' },
-];
-
-export function loader() {
-  const allTodos = db.select().from(todos).orderBy(desc(todos.createdAt)).all();
-  return { todos: allTodos };
+export function meta() {
+  return [
+    { title: '로그인 | 주문 관리 시스템' },
+    { name: 'description', content: '주문 관리 시스템 로그인 및 회원가입' },
+  ];
 }
 
-export async function action({ request }: Route.ActionArgs) {
-  const formData = await request.formData();
-  const intent = formData.get('intent');
-
-  switch (intent) {
-    case 'create': {
-      const text = formData.get('text');
-      if (typeof text === 'string' && text.trim().length > 0) {
-        db.insert(todos).values({ text: text.trim() }).run();
-      }
-      break;
-    }
-    case 'toggle': {
-      const id = Number(formData.get('id'));
-      const todo = db.select().from(todos).where(eq(todos.id, id)).get();
-      if (todo) {
-        db.update(todos)
-          .set({ completed: todo.completed ? 0 : 1 })
-          .where(eq(todos.id, id))
-          .run();
-      }
-      break;
-    }
-    case 'delete': {
-      const id = Number(formData.get('id'));
-      db.delete(todos).where(eq(todos.id, id)).run();
-      break;
-    }
+export async function loader({ request }: Route.LoaderArgs) {
+  const session = await auth.api.getSession({ headers: request.headers });
+  if (session) {
+    throw redirect('/admin/orders');
   }
-
-  return { ok: true };
+  return {};
 }
 
-export default function Home({ loaderData }: Route.ComponentProps) {
-  const [text, setText] = useState('');
-  const fetcher = useFetcher();
+export default function IndexPage() {
+  const [loginEmail, setLoginEmail] = useState('');
+  const [loginPassword, setLoginPassword] = useState('');
+  const [signupName, setSignupName] = useState('');
+  const [signupEmail, setSignupEmail] = useState('');
+  const [signupPassword, setSignupPassword] = useState('');
+  const [loginError, setLoginError] = useState('');
+  const [signupError, setSignupError] = useState('');
+  const [loginLoading, setLoginLoading] = useState(false);
+  const [signupLoading, setSignupLoading] = useState(false);
 
-  const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    if (!text.trim()) return;
-    fetcher.submit(
-      { intent: 'create', text: text.trim() },
-      { method: 'POST' },
-    );
-    setText('');
+  const handleLoginSubmit = async (event: { preventDefault: () => void }) => {
+    event.preventDefault();
+    setLoginError('');
+    setLoginLoading(true);
+
+    const { error } = await authClient.signIn.email({
+      email: loginEmail,
+      password: loginPassword,
+    });
+
+    setLoginLoading(false);
+
+    if (error) {
+      setLoginError(error.message || '로그인에 실패했습니다.');
+      return;
+    }
+
+    window.location.href = '/admin/orders';
+  };
+
+  const handleSignupSubmit = async (event: { preventDefault: () => void }) => {
+    event.preventDefault();
+    setSignupError('');
+    setSignupLoading(true);
+
+    const { error } = await authClient.signUp.email({
+      name: signupName,
+      email: signupEmail,
+      password: signupPassword,
+    });
+
+    setSignupLoading(false);
+
+    if (error) {
+      setSignupError(error.message || '회원가입에 실패했습니다.');
+      return;
+    }
+
+    window.location.href = '/admin/orders';
   };
 
   return (
-    <main className="flex min-h-screen items-center justify-center px-4 py-10">
-      <div className="w-full max-w-2xl space-y-6">
-        <h1 className="text-center text-3xl font-bold">Todo List</h1>
-        <Card>
-          <CardHeader>
-            <CardTitle>Tasks</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <form onSubmit={handleSubmit} className="flex gap-2">
-              <Input
-                value={text}
-                onChange={(e) => setText(e.target.value)}
-                placeholder="Add a new todo"
-                maxLength={256}
-              />
-              <Button type="submit">Add</Button>
-            </form>
-            <ul className="space-y-2">
-              {loaderData.todos.map((todo) => (
-                <li
-                  key={todo.id}
-                  className="flex items-center justify-between rounded-md border p-3"
-                >
-                  <div className="flex items-center gap-3">
-                    <Checkbox
-                      checked={todo.completed === 1}
-                      onCheckedChange={() => {
-                        fetcher.submit(
-                          { intent: 'toggle', id: String(todo.id) },
-                          { method: 'POST' },
-                        );
-                      }}
-                    />
-                    <span
-                      className={
-                        todo.completed === 1
-                          ? 'text-muted-foreground line-through'
-                          : undefined
-                      }
-                    >
-                      {todo.text}
-                    </span>
-                  </div>
-                  <Button
-                    type="button"
-                    variant="destructive"
-                    size="sm"
-                    onClick={() => {
-                      fetcher.submit(
-                        { intent: 'delete', id: String(todo.id) },
-                        { method: 'POST' },
-                      );
-                    }}
-                  >
-                    Delete
-                  </Button>
-                </li>
-              ))}
-            </ul>
-          </CardContent>
-        </Card>
-      </div>
+    <main className="flex min-h-screen items-center justify-center px-4">
+      <Card className="w-full max-w-md">
+        <CardHeader className="text-center">
+          <CardTitle className="font-heading flex items-center justify-center gap-2 text-2xl">
+            <UtensilsCrossed className="h-6 w-6" /> 주문 관리 시스템
+          </CardTitle>
+          <p className="text-muted-foreground">매장 관리자 로그인</p>
+        </CardHeader>
+        <CardContent>
+          <Tabs defaultValue="login">
+            <TabsList className="grid w-full grid-cols-2">
+              <TabsTrigger value="login">로그인</TabsTrigger>
+              <TabsTrigger value="signup">회원가입</TabsTrigger>
+            </TabsList>
+            <TabsContent value="login">
+              <form className="mt-4 space-y-4" onSubmit={handleLoginSubmit}>
+                <div className="space-y-2">
+                  <Label htmlFor="login-email">이메일</Label>
+                  <Input
+                    id="login-email"
+                    type="email"
+                    value={loginEmail}
+                    onChange={(event) => setLoginEmail(event.target.value)}
+                    placeholder="admin@example.com"
+                    required
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="login-password">비밀번호</Label>
+                  <Input
+                    id="login-password"
+                    type="password"
+                    value={loginPassword}
+                    onChange={(event) => setLoginPassword(event.target.value)}
+                    placeholder="비밀번호를 입력하세요"
+                    required
+                  />
+                </div>
+                <Button type="submit" className="w-full" disabled={loginLoading}>
+                  {loginLoading ? '로그인 중...' : '로그인'}
+                </Button>
+                {loginError ? (
+                  <p className="text-sm text-destructive">{loginError}</p>
+                ) : null}
+              </form>
+            </TabsContent>
+            <TabsContent value="signup">
+              <form className="mt-4 space-y-4" onSubmit={handleSignupSubmit}>
+                <div className="space-y-2">
+                  <Label htmlFor="signup-name">이름</Label>
+                  <Input
+                    id="signup-name"
+                    type="text"
+                    value={signupName}
+                    onChange={(event) => setSignupName(event.target.value)}
+                    placeholder="홍길동"
+                    required
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="signup-email">이메일</Label>
+                  <Input
+                    id="signup-email"
+                    type="email"
+                    value={signupEmail}
+                    onChange={(event) => setSignupEmail(event.target.value)}
+                    placeholder="admin@example.com"
+                    required
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="signup-password">비밀번호</Label>
+                  <Input
+                    id="signup-password"
+                    type="password"
+                    value={signupPassword}
+                    onChange={(event) => setSignupPassword(event.target.value)}
+                    placeholder="비밀번호를 입력하세요"
+                    required
+                  />
+                </div>
+                <Button type="submit" className="w-full" disabled={signupLoading}>
+                  {signupLoading ? '가입 중...' : '회원가입'}
+                </Button>
+                {signupError ? (
+                  <p className="text-sm text-destructive">{signupError}</p>
+                ) : null}
+              </form>
+            </TabsContent>
+          </Tabs>
+        </CardContent>
+      </Card>
     </main>
   );
 }
